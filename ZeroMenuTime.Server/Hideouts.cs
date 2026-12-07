@@ -157,6 +157,8 @@ public sealed class HideoutStore
     public Dictionary<string, HideoutPower> Power { get; set; } = [];
     /// <summary>What is being made in each hideout, in use or put away. They all run on the one clock.</summary>
     public Dictionary<string, List<HideoutCraft>> Crafts { get; set; } = [];
+    /// <summary>Materials already handed in for a station's next level: station number to item to count.</summary>
+    public Dictionary<string, Dictionary<string, int>> Delivered { get; set; } = [];
     /// <summary>The hideout whose state is in the profile right now.</summary>
     public string Active { get; set; } = HideoutsService.First;
     /// <summary>The others, put away until they are entered.</summary>
@@ -180,6 +182,8 @@ public sealed class HideoutRequest : IRequestData
     public double Seconds { get; set; }
     /// <summary>For crafting: the recipe to start.</summary>
     public string Recipe { get; set; } = "";
+    /// <summary>For handing in building materials: what is given now.</summary>
+    public List<HideoutCost>? Given { get; set; }
     /// <summary>For power: on, off, fuel, unfuel, gpu, ungpu, coins.</summary>
     public string Action { get; set; } = "";
     /// <summary>For power: the fuel can put in (its item, what is left in it, what it holds full), or which can to take out.</summary>
@@ -210,6 +214,8 @@ public sealed class HideoutResponse
     public Dictionary<int, ShelfReport> Shelves { get; set; } = [];
     /// <summary>Station number to what its next level costs. A station at its top level is not listed.</summary>
     public Dictionary<int, List<HideoutCost>> NextCosts { get; set; } = [];
+    /// <summary>Station number to what has been handed in towards that next level already.</summary>
+    public Dictionary<int, List<HideoutCost>> Delivered { get; set; } = [];
     public bool Ok { get; set; }
     public string? Error { get; set; }
     public string Active { get; set; } = "";
@@ -563,6 +569,13 @@ public sealed class HideoutsService(
                     .ToList();
             }
         }
+        foreach (var given in store.Delivered ?? [])
+        {
+            if (int.TryParse(given.Key, out int givenArea) && response.NextCosts.ContainsKey(givenArea))
+            {
+                response.Delivered[givenArea] = given.Value.Where(x => x.Value > 0).Select(x => new HideoutCost { Tpl = x.Key, Count = x.Value }).ToList();
+            }
+        }
         response.Power = Report(store, store.Active, response.Levels);
         foreach (var shelf in pmc.Inventory?.HideoutAreaStashes ?? [])
         {
@@ -633,6 +646,40 @@ public sealed class HideoutsService(
     }
 
     /// <summary>The recipes the built stations of the hideout in use can make at their levels.</summary>
+    private static HashSet<string>? _shipped;
+
+    /// <summary>The ids of the recipes the server ships with; any other was added by a mod.</summary>
+    private HashSet<string> Shipped()
+    {
+        if (_shipped != null)
+        {
+            return _shipped;
+        }
+        var ids = new HashSet<string>();
+        try
+        {
+            string file = System.IO.Path.Combine("SPT_Data", "database", "hideout", "production.json");
+            using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(file));
+            foreach (var recipe in json.RootElement.GetProperty("recipes").EnumerateArray())
+            {
+                ids.Add(recipe.GetProperty("_id").GetString() ?? "");
+            }
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("[ZeroMenuTime] The shipped recipes could not be read (" + e.Message + "); locked recipes of other mods stay hidden");
+        }
+        if (ids.Count == 0)
+        {
+            // Nothing to tell them apart by: every recipe counts as the game's own.
+            ids = new HashSet<string>((hideoutTable.Production.Recipes ?? []).Select(r => r.Id.ToString()));
+        }
+        return _shipped = ids;
+    }
+
+    private static readonly HashSet<string> Told = new();
+    private static bool _toldStations;
+
     private List<HideoutRecipe> RecipesFor(PmcData pmc)
     {
         var levels = (pmc.Hideout?.Areas ?? []).ToDictionary(a => (int)a.Type, a => a.Level ?? 0);
@@ -647,9 +694,20 @@ public sealed class HideoutsService(
                 continue;
             }
             bool opensCrate = OpensCrate(recipe);
+            // A locked recipe of the game is opened by a quest, through the profile's own list. One that
+            // another mod added has a lock of that mod's own, which cannot be checked here: it is
+            // offered rather than hidden for good.
+            bool foreign = !Shipped().Contains(recipe.Id.ToString());
             if (recipe.Locked == true && !opensCrate && !unlocked.Contains(recipe.Id.ToString()))
             {
-                continue;
+                if (!foreign)
+                {
+                    continue;
+                }
+                if (Told.Add(recipe.Id.ToString()))
+                {
+                    Console.WriteLine("[ZeroMenuTime] Recipe " + recipe.Id + " (makes " + recipe.EndProduct + ") was added by another mod with a lock of its own; it is offered at its station");
+                }
             }
             // The bitcoin farm and the water collector run by themselves; they are not started like a craft.
             if (recipe.Continuous == true)
@@ -673,7 +731,8 @@ public sealed class HideoutsService(
                         allowed &= levels.GetValueOrDefault(need.AreaType ?? area) >= (need.RequiredLevel ?? 0);
                         break;
                     case "QuestComplete":
-                        allowed &= opensCrate || (need.QuestId != null && done.Contains(need.QuestId.Value.ToString()));
+                        // Another mod's recipe that names no quest has nothing to wait for.
+                        allowed &= opensCrate || (foreign && need.QuestId == null) || (need.QuestId != null && done.Contains(need.QuestId.Value.ToString()));
                         break;
                     case "Item":
                         if (need.TemplateId != null && (need.Count ?? 0) > 0)
@@ -692,6 +751,17 @@ public sealed class HideoutsService(
             if (allowed)
             {
                 result.Add(entry);
+            }
+        }
+        // Said once per server run: which stations the recipes belong to that no station here can make,
+        // so that a recipe of another mod that does not show can be traced.
+        if (!_toldStations)
+        {
+            _toldStations = true;
+            var strange = (hideoutTable.Production.Recipes ?? []).Select(r => (int)(r.AreaType ?? 0)).Where(a => !levels.ContainsKey(a)).Distinct().ToList();
+            if (strange.Count > 0)
+            {
+                Console.WriteLine("[ZeroMenuTime] Recipes exist for station number(s) " + string.Join(", ", strange) + " which this hideout does not have; they are not offered");
             }
         }
         return result;
@@ -1260,7 +1330,52 @@ public sealed class HideoutsService(
             {
                 return new HideoutResponse { Error = area.Type + " is already at its highest level" };
             }
+            // What was handed in went into this level.
+            store.Delivered?.Remove(request.Area.ToString());
+            Save(sessionId.ToString(), store);
             Console.WriteLine("[ZeroMenuTime] " + area.Type + " in hideout '" + request.Id + "' is now level " + area.Level + ".");
+            return Describe(pmc, store);
+        });
+    }
+
+    /// <summary>
+    /// Materials handed in towards a station's next level, a few at a time. They are kept with the
+    /// hideout until the level is built. No more than the level still needs is accepted: the answer
+    /// lists what was handed in so far, and the client keeps whatever was not taken.
+    /// </summary>
+    public HideoutResponse Give(MongoId sessionId, HideoutRequest request)
+    {
+        return Guarded(sessionId, request, true, (pmc, store) =>
+        {
+            if (store.Active != request.Id)
+            {
+                return new HideoutResponse { Error = "Hideout '" + request.Id + "' is not the one in use; enter it first" };
+            }
+            var costs = Describe(pmc, store).NextCosts;
+            if (!costs.TryGetValue(request.Area, out var needed))
+            {
+                return new HideoutResponse { Error = "That station has no further level" };
+            }
+            store.Delivered ??= [];
+            string key = request.Area.ToString();
+            if (!store.Delivered.TryGetValue(key, out var had))
+            {
+                had = [];
+                store.Delivered[key] = had;
+            }
+            var taken = new List<string>();
+            foreach (var given in request.Given ?? [])
+            {
+                int need = needed.Where(c => c.Tpl == given.Tpl).Sum(c => c.Count) - had.GetValueOrDefault(given.Tpl);
+                int accept = Math.Clamp(given.Count, 0, Math.Max(0, need));
+                if (accept > 0)
+                {
+                    had[given.Tpl] = had.GetValueOrDefault(given.Tpl) + accept;
+                    taken.Add(accept + " x " + given.Tpl);
+                }
+            }
+            Save(sessionId.ToString(), store);
+            Console.WriteLine("[ZeroMenuTime] Hideout '" + request.Id + "' station " + request.Area + ": handed in " + (taken.Count > 0 ? string.Join(", ", taken) : "nothing"));
             return Describe(pmc, store);
         });
     }

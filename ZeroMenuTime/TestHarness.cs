@@ -274,6 +274,30 @@ namespace ZeroMenuTime
                 }
                 yield break;
             }
+            if (verb == "uibutton")
+            {
+                // uibutton WORDS: clicks one of the game's own buttons that is showing, by its words.
+                string wanted = string.Join(" ", parts, 1, parts.Length - 1);
+                DefaultUIButton found = null;
+                foreach (var button in UnityEngine.Object.FindObjectsOfType<DefaultUIButton>())
+                {
+                    var label = button.GetComponentInChildren<TMPro.TMP_Text>();
+                    if (button.isActiveAndEnabled && label != null && string.Equals(label.text.Trim(), wanted, StringComparison.OrdinalIgnoreCase))
+                    {
+                        found = button;
+                        break;
+                    }
+                }
+                if (found == null)
+                {
+                    Report("FAILED no button '" + wanted + "' showing");
+                    yield break;
+                }
+                found.OnClick.Invoke();
+                yield return new WaitForSecondsRealtime(2f);
+                Report("clicked '" + wanted + "'; our main menu showing: " + (UnityEngine.Object.FindObjectOfType<MenuScreen>() != null && MainMenu.Items().Count > 0));
+                yield break;
+            }
             if (verb == "menupress")
             {
                 // menupress WORDS: clicks an entry of this mod's menu by its words (main menu, or the Esc menu in a raid).
@@ -1399,6 +1423,184 @@ namespace ZeroMenuTime
                                + (has ? " at " + b.center.ToString("F1") + " size " + b.size.ToString("F1") : " (nothing to see)")
                                + (HideoutStations.NextCosts.ContainsKey((int)pair.Key) ? " | next needs: " + HideoutStations.CostText(tally, false) + " | missing: " + HideoutStations.CostText(tally, true) : " | fully built"));
                     }
+                    break;
+                }
+                case "r220":
+                {
+                    // Checks for what came with 2.2.0.
+                    string what = parts.Length > 1 ? parts[1] : "";
+                    if (what == "set" && parts.Length > 3)
+                    {
+                        // r220 set bags|modding|container|handin|free on|off
+                        ConfigEntry<bool> entry = parts[2] == "bags" ? Plugin.SellFromBags : parts[2] == "modding" ? Plugin.ModdingInRooms
+                            : parts[2] == "container" ? Plugin.SwapContainerIndoors : parts[2] == "handin" ? Plugin.HandInMaterials : parts[2] == "free" ? HideoutStations.Free : null;
+                        if (entry == null)
+                        {
+                            Report("FAILED no such setting");
+                            break;
+                        }
+                        entry.Value = parts[3] == "on";
+                        Report(entry.Definition.Key + ": " + entry.Value);
+                        break;
+                    }
+                    if (what == "tabs")
+                    {
+                        // r220 tabs [lock]: the trade screen's Services tab and the tab bar's lock.
+                        var group = UnityEngine.Object.FindObjectOfType<TraderScreensGroup>();
+                        if (group == null)
+                        {
+                            Report("FAILED no trade screen");
+                            break;
+                        }
+                        var bar = HarmonyLib.Traverse.Create(group).Field("_tabsHeader").GetValue();
+                        var services = HarmonyLib.Traverse.Create(group).Field("_servicesTab").GetValue<Tab>();
+                        if (parts.Length > 2 && parts[2] == "lock")
+                        {
+                            HarmonyLib.Traverse.Create(bar).Field("_isChangingSelection").SetValue(true);
+                        }
+                        Report("services tab can be chosen: " + (services != null && services.Interactable) + "; tab bar locked: " + HarmonyLib.Traverse.Create(bar).Field("_isChangingSelection").GetValue<bool>());
+                        break;
+                    }
+                    if (what == "offered")
+                    {
+                        Report("the sell list holds " + LocalTrade.OfferedCount(player) + " thing(s)");
+                        break;
+                    }
+                    if (what == "draw")
+                    {
+                        // Takes a worn weapon with a part on it into the hands.
+                        var gun = player.Profile.Inventory.Equipment.GetAllSlots().Select(slot => slot.ContainedItem).OfType<Weapon>()
+                            .FirstOrDefault(w => ((CompoundItem)w).AllSlots.Any(slot => !slot.Required && slot.ContainedItem != null));
+                        if (gun == null)
+                        {
+                            Report("FAILED no worn weapon with a spare part");
+                            break;
+                        }
+                        player.TryProceed(gun, null, true);
+                        yield return new WaitForSecondsRealtime(3f);
+                        var now = player.HandsController != null ? player.HandsController.Item : null;
+                        Report("in the hands: " + (now != null ? now.ShortName.Localized() : "nothing"));
+                        break;
+                    }
+                    if (what == "heldpart")
+                    {
+                        // Would a part of the weapon in the hands go straight into the stash?
+                        var held = player.HandsController != null ? player.HandsController.Item as CompoundItem : null;
+                        var stash = HideoutStash.Current;
+                        Item part = null;
+                        foreach (var slot in held != null ? held.AllSlots : new Slot[0])
+                        {
+                            if (!slot.Required && slot.ContainedItem != null)
+                            {
+                                part = slot.ContainedItem;
+                                break;
+                            }
+                        }
+                        if (part == null || stash == null)
+                        {
+                            Report("FAILED " + (held == null ? "nothing in the hands" : stash == null ? "no stash" : "the held weapon has no spare part"));
+                            break;
+                        }
+                        var check = ItemManipulator.MovePathCheck(part, stash.Grids[0].FindLocationForItem(part), player.InventoryController);
+                        Report("moving " + part.ShortName.Localized() + " off the held " + held.ShortName.Localized() + " into the stash: " + (check.Failed ? "refused: " + check.Error : "allowed"));
+                        break;
+                    }
+                    if (what == "vital")
+                    {
+                        // Would a vital part of a carried weapon that is not in the hands come off into the pack, here?
+                        var held = player.HandsController != null ? player.HandsController.Item : null;
+                        Item part = null;
+                        Weapon gun = null;
+                        foreach (var weapon in LocalTrade.CarriedItems(player).OfType<Weapon>().Where(w => w != held))
+                        {
+                            foreach (var slot in ((CompoundItem)weapon).AllSlots)
+                            {
+                                if (slot.Required && slot.ContainedItem != null)
+                                {
+                                    part = slot.ContainedItem;
+                                    gun = weapon;
+                                    break;
+                                }
+                            }
+                            if (part != null)
+                            {
+                                break;
+                            }
+                        }
+                        var room = part != null ? LocalTrade.RoomFor(player, part) : null;
+                        if (part == null || room == null)
+                        {
+                            Report("FAILED no carried weapon out of the hands with a vital part, or no room for the part");
+                            break;
+                        }
+                        var check = ItemManipulator.MovePathCheck(part, room, player.InventoryController);
+                        Report("taking " + part.ShortName.Localized() + " off " + gun.ShortName.Localized() + ": " + (check.Failed ? "refused: " + check.Error.GetType().Name : "allowed"));
+                        break;
+                    }
+                    if (what == "container")
+                    {
+                        var secure = player.Profile.Inventory.Equipment.GetSlot(EquipmentSlot.SecuredContainer).ContainedItem;
+                        var rule = secure != null ? secure.GetItemComponent<CantRemoveFromSlotsDuringRaidComponent>() : null;
+                        Report(secure == null ? "FAILED no secure container worn" : "secure container can be taken off here: " + (rule == null || rule.CanRemoveFromSlotDuringRaid("SecuredContainer")));
+                        break;
+                    }
+                    if (what == "handin" && parts.Length > 2)
+                    {
+                        int station = (int)Number(parts[2]);
+                        var giving = HideoutStations.HandIn(station, ((EFT.EAreaType)station).ToString());
+                        while (!giving.IsCompleted)
+                        {
+                            yield return null;
+                        }
+                        Report(giving.IsFaulted ? "FAILED " + giving.Exception.InnerException : giving.Result);
+                        break;
+                    }
+                    if (what == "nest")
+                    {
+                        // Puts the first loose plain thing of the pack into the first empty bag lying in the pack.
+                        var worn = player.Profile.Inventory.Equipment.GetAllSlots().Select(slot => slot.ContainedItem).Where(x => x != null).ToList();
+                        var loose = worn.OfType<CompoundItem>().Where(c => c.Grids != null).SelectMany(c => c.Grids).SelectMany(g => g.Items).ToList();
+                        CompoundItem bag = null;
+                        Item thing = null;
+                        ItemAddress place = null;
+                        foreach (var holder in loose.OfType<CompoundItem>().Where(c => c.Grids != null && c.Grids.Length > 0 && !(c is Weapon) && !LocalTrade.HasThingsInside(c)))
+                        {
+                            foreach (var candidate in loose.Where(i => !(i is CompoundItem) && i.StackObjectsCount <= 1))
+                            {
+                                var room = holder.Grids[0].FindLocationForItem(candidate);
+                                if (room != null && !ItemManipulator.Move(candidate, room, player.InventoryController, true).Failed)
+                                {
+                                    bag = holder;
+                                    thing = candidate;
+                                    place = room;
+                                    break;
+                                }
+                            }
+                            if (place != null)
+                            {
+                                break;
+                            }
+                        }
+                        if (place == null)
+                        {
+                            Report("FAILED no bag and loose thing in the pack, or no room in the bag");
+                            break;
+                        }
+                        var move = ItemManipulator.Move(thing, place, player.InventoryController, Net.Coop);
+                        if (move.Failed)
+                        {
+                            Report("FAILED " + move.Error);
+                            break;
+                        }
+                        if (Net.Coop)
+                        {
+                            player.InventoryController.TryRunNetworkTransaction(move, null);
+                        }
+                        yield return new WaitForSecondsRealtime(0.5f);
+                        Report(thing.ShortName.Localized() + " put into " + bag.ShortName.Localized());
+                        break;
+                    }
+                    Report("FAILED r220 set|tabs|offered|heldpart|vital|container|handin");
                     break;
                 }
                 case "build":

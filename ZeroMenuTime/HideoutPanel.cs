@@ -118,7 +118,8 @@ namespace ZeroMenuTime
             }
             _area = area;
             _name = name;
-            _nextRedraw = Time.unscaledTime + 10f;
+            // The numbers shown first are the last answer's; the server is asked at once how things stand now.
+            _nextRedraw = Time.unscaledTime + 0.2f;
             Build();
             Refresh();
             GamePlayerOwner.SetIgnoreInputInNPCDialog(true);
@@ -357,6 +358,20 @@ namespace ZeroMenuTime
                 int area = _area;
                 string name = _name;
                 Button(left, level == 0 ? "BUILD" : "UPGRADE", () => Do(() => HideoutStations.Build(area, name)), affordable && !_busy, 220f);
+                List<HideoutStations.Cost> wanted;
+                HideoutStations.NextCosts.TryGetValue(area, out wanted);
+                var handed = (wanted ?? new List<HideoutStations.Cost>()).Where(cost => HideoutStations.HandedIn(area, cost.Tpl) > 0)
+                    .Select(cost => HideoutStations.HandedIn(area, cost.Tpl) + " " + HideoutStations.ItemName(cost.Tpl)).ToList();
+                if (handed.Count > 0)
+                {
+                    Text(left, "Handed in so far: " + string.Join(", ", handed) + ".", 15f, Dim, false);
+                }
+                if (Plugin.HandInMaterials != null && Plugin.HandInMaterials.Value && !affordable && !HideoutStations.IsFree)
+                {
+                    // Something of what is still missing must be at hand for there to be anything to hand in.
+                    bool some = tally.Any(pair => pair.Value > HideoutStations.HandedIn(area, pair.Key.Tpl) && HideoutStations.HandedIn(area, pair.Key.Tpl) < pair.Key.Count);
+                    Button(left, "HAND IN WHAT YOU HAVE", () => Do(() => HideoutStations.HandIn(area, name)), some && !_busy, 300f);
+                }
             }
             else
             {

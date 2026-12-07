@@ -29,9 +29,10 @@ Needs **[Vagabond](https://sp-mod.com/mod/2642/vagabond)**. Report bugs in the *
 - Walk up to a trader's door, look at it and choose **Enter**.
 - Inside: **Trade**, **Collect deliveries**, **Wait until morning**, **Save**, **Save and go to menu**.
 - What you buy is **laid on the table**. Quest rewards, the items a quest gives at the start, insurance and other mail arrive there too. Anything you leave waits for your next visit.
-- **Sell what you carry or wear.** A slung rifle or a worn helmet comes off you when sold. A pack, rig or case is only offered once empty; the secure container never.
+- **Sell what you carry or wear.** A slung rifle or a worn helmet comes off you when sold. A pack, rig or case is only offered once empty; the secure container never. A setting lets traders also see what lies inside the bags you carry.
 - Quests are taken and handed in in the trader's **Tasks** tab.
 - Every trader stocks a few field supplies and the map of the area they stand in.
+- The **Services** tab is greyed out: it cannot work inside a raid.
 
 **Real trader models and voices.** Seven traders can stand in their rooms as their real models and say a line when you start to trade. **The mod does not contain those models or voices**: they belong to the makers of the game. It reads them from **your own installed copy of the 1.0 game**.
 
@@ -44,10 +45,10 @@ Needs **[Vagabond](https://sp-mod.com/mod/2642/vagabond)**. Report bugs in the *
 ### Hideout
 
 - Behind an existing door on **Customs**, **Streets** and **Shoreline**. All three lead to the same hideout. While you are inside, the raid above stands still (with friends: once everyone is indoors).
-- Look at a station and open its **window**: what the next level needs, what it can make, how long it takes. Build in any order; you pay the materials.
+- Look at a station and open its **window**: what the next level needs, what it can make, how long it takes. Build in any order; you pay the materials. A setting lets you hand them in bit by bit as you find them.
 - **Power**: fuel the Generator and switch it on. Without it the lights are out and crafts wait.
 - **Crafting** runs on the world clock, also while you raid or sleep. Filter the recipe list by kind, by what you can make now, or by typing a name.
-- **Workbench**: the game's own weapon modding screen.
+- **Workbench**: the game's own weapon modding screen. A setting allows the same full modding in trader rooms.
 - **Repair kits**: right-click a weapon or armour piece → Repair. Weapons need the Workbench, armour the Lavatory.
 - **Repairs at traders**: the same Repair choice in the room of Prapor, Skier or Mechanic, paid from the roubles you carry.
 - **Sealed cases** from airdrops: right-click → Unpack while in the hideout; the contents go to the stash. Locked cases, sealed boxes and locked crates are opened at the Workbench first.
@@ -237,6 +238,7 @@ With friends, the host's settings count for everyone. The full list of doors, wi
 2. Extract the zip **into your SPT folder** (the one that holds the game's `.exe`). It adds `BepInEx/plugins/ZeroMenuTime/` and `SPT_Runtime/user/mods/ZeroMenuTime/`.
    If your SPT server lives in a folder of its own, put the first in the game folder and `ZeroMenuTime` in the server's `user/mods/`, beside Vagabond.
 3. Start the server, then the game. A new character starts with a small kit and wakes in the hideout at Customs. With a character you already have, choose **Reset** in the main menu for the same start.
+4. Want another start? `startingkit.json` in the server mod's folder chooses the small kit, your edition's own gear, or a kit you list yourself. The server writes the file, with an explanation, on its first start.
 
 **With friends (Fika):** every player also extracts the small add-on zip **`ZeroMenuTime-Fika`** into the same folder, and so does the headless host. Only where Fika is installed. See the **Playing with friends** tab.
 
@@ -253,6 +255,10 @@ Press **F12** in game and open **r2rka1-ZeroMenuTime**. The ones most asked abou
 | General → Remove the hideout exits of Vagabond | Switch off Vagabond's exits to its menu hideout |
 | No menus → Enabled | Skip result screens and start the next raid by itself |
 | Trader rooms → Put traders in rooms | Off: traders stand in the open |
+| Inventory → Sell the contents of carried bags | Traders also see what lies in bags inside your backpack and rig |
+| Inventory → Full weapon modding in trader rooms | Take a weapon apart completely at a trader's, as in the hideout |
+| Inventory → Swap the secure container indoors | In the hideout or a trader's room |
+| Hideout → Hand in building materials bit by bit | Bring what you find; the level is built once everything is in |
 
 The full table is in the **[README](https://github.com/r2rka1/ZeroMenuTime#settings)**.
 

@@ -32,11 +32,36 @@ namespace ZeroMenuTime
             return shape;
         }
 
+        private static int _indoorsFrame = -1;
+        private static bool _indoors;
+
+        /// <summary>
+        /// Where a weapon can be taken apart fully: the hideout, and with the setting a trader's room.
+        /// Asked many times a frame while something is dragged, so the answer is kept for the frame.
+        /// </summary>
+        public static bool Indoors()
+        {
+            if (HideoutDoors.Inside != null)
+            {
+                return true;
+            }
+            if (Plugin.ModdingInRooms == null || !Plugin.ModdingInRooms.Value)
+            {
+                return false;
+            }
+            if (_indoorsFrame != UnityEngine.Time.frameCount)
+            {
+                _indoorsFrame = UnityEngine.Time.frameCount;
+                _indoors = Repairs.RoomTrader() != null;
+            }
+            return _indoors;
+        }
+
         /// <summary>Inside the hideout, the in-raid rules on vital parts do not apply. Returns whether they were lifted.</summary>
         public static bool Lift()
         {
 #pragma warning disable 618
-            if (HideoutDoors.Inside == null || !InGameStatus.InRaid)
+            if (!Indoors() || !InGameStatus.InRaid)
             {
                 return false;
             }
@@ -275,7 +300,7 @@ namespace ZeroMenuTime
         public static void Postfix(bool __state, EFT.InventoryLogic.Item item, EFT.InventoryLogic.ItemAddress to, ref Diz.LanguageExtensions.Option<Diz.LanguageExtensions.None> __result)
         {
             HideoutGunsmith.Restore(__state);
-            if (HideoutDoors.Inside == null || __result.Failed)
+            if (!HideoutGunsmith.Indoors() || __result.Failed)
             {
                 return;
             }
@@ -284,6 +309,29 @@ namespace ZeroMenuTime
             if (vital && HideoutGunsmith.InHands(item, to))
             {
                 __result = new Diz.LanguageExtensions.StringError("Put the weapon away first: its vital parts cannot be changed while it is in your hands.");
+                return;
+            }
+            // A part going straight between the stash and the weapon being held is changed behind the
+            // hands' back: the weapon's model is never rebuilt and the character is left without it.
+            var stash = HideoutStash.Current;
+            if (stash == null)
+            {
+                return;
+            }
+            bool fromStash = item.GetAllParentItems().Contains(stash);
+            var onto = to != null && to.Container != null ? to.Container.ParentItem : null;
+            bool toStash = onto != null && (onto == stash || onto.GetAllParentItems().Contains(stash));
+            if (fromStash == toStash)
+            {
+                return;
+            }
+            if (HideoutGunsmith.InHands(item, to))
+            {
+                __result = new Diz.LanguageExtensions.StringError("Put the weapon away first: parts cannot go between the stash and the weapon in your hands.");
+            }
+            else if (fromStash)
+            {
+                HideoutStash.LoadModels(item);
             }
         }
     }
@@ -304,7 +352,7 @@ namespace ZeroMenuTime
         [SPT.Reflection.Patching.PatchPostfix]
         public static void Postfix(ref bool __result)
         {
-            if (__result && HideoutDoors.Inside != null)
+            if (__result && HideoutGunsmith.Indoors())
             {
                 __result = false;
             }
@@ -329,6 +377,52 @@ namespace ZeroMenuTime
         public static void Postfix(bool __state)
         {
             HideoutGunsmith.Restore(__state);
+        }
+    }
+
+    /// <summary>
+    /// The inspect window marks vital parts "Raid lock" by the same in-raid rule. Where the rule is
+    /// lifted the window shows them free too; a weapon being worn keeps the game's own menu rule.
+    /// </summary>
+    public class ModLockedStatePatch : SPT.Reflection.Patching.ModulePatch
+    {
+        protected override System.Reflection.MethodBase GetTargetMethod()
+        {
+            return HarmonyLib.AccessTools.Method(typeof(EFT.UI.ItemSpecificationPanel), nameof(EFT.UI.ItemSpecificationPanel.GetModLockedState));
+        }
+
+        [SPT.Reflection.Patching.PatchPrefix]
+        public static void Prefix(ref bool __state)
+        {
+            __state = HideoutGunsmith.Lift();
+        }
+
+        [SPT.Reflection.Patching.PatchFinalizer]
+        public static void Finalizer(bool __state)
+        {
+            HideoutGunsmith.Restore(__state);
+        }
+    }
+
+    /// <summary>
+    /// The secure container cannot leave its slot in a raid. With the setting it can be swapped for
+    /// another inside the hideout or a trader's room, where the menus used to allow it.
+    /// </summary>
+    public class SecureContainerSwapPatch : SPT.Reflection.Patching.ModulePatch
+    {
+        protected override System.Reflection.MethodBase GetTargetMethod()
+        {
+            return HarmonyLib.AccessTools.Method(typeof(EFT.InventoryLogic.CantRemoveFromSlotsDuringRaidComponent), nameof(EFT.InventoryLogic.CantRemoveFromSlotsDuringRaidComponent.CanRemoveFromSlotDuringRaid));
+        }
+
+        [SPT.Reflection.Patching.PatchPostfix]
+        public static void Postfix(string equipmentSlotId, ref bool __result)
+        {
+            if (!__result && equipmentSlotId == "SecuredContainer" && Plugin.SwapContainerIndoors != null && Plugin.SwapContainerIndoors.Value
+                && !Afterlife.Dead && (HideoutDoors.Inside != null || Repairs.RoomTrader() != null))
+            {
+                __result = true;
+            }
         }
     }
 }
