@@ -48,6 +48,16 @@ namespace ZeroMenuTime
 
         public static readonly Dictionary<int, int> Levels = new Dictionary<int, int>();
         public static readonly Dictionary<int, List<Cost>> NextCosts = new Dictionary<int, List<Cost>>();
+        /// <summary>Station number to what has been handed in already towards its next level: item to count.</summary>
+        public static readonly Dictionary<int, Dictionary<string, int>> Delivered = new Dictionary<int, Dictionary<string, int>>();
+
+        /// <summary>How many of an item have been handed in towards a station's next level.</summary>
+        public static int HandedIn(int area, string tpl)
+        {
+            Dictionary<string, int> given;
+            int count;
+            return Delivered.TryGetValue(area, out given) && given.TryGetValue(tpl, out count) ? count : 0;
+        }
 
         private static readonly Dictionary<int, GameObject> Boxes = new Dictionary<int, GameObject>();
         private static bool _building;
@@ -64,6 +74,20 @@ namespace ZeroMenuTime
                 foreach (var pair in levels)
                 {
                     Levels[int.Parse(pair.Key)] = (int)pair.Value;
+                }
+            }
+            Delivered.Clear();
+            var delivered = reply["Delivered"] as JObject;
+            if (delivered != null)
+            {
+                foreach (var pair in delivered)
+                {
+                    var given = new Dictionary<string, int>();
+                    foreach (var entry in (JArray)pair.Value)
+                    {
+                        given[(string)entry["Tpl"]] = (int)entry["Count"];
+                    }
+                    Delivered[int.Parse(pair.Key)] = given;
                 }
             }
             var costs = reply["NextCosts"] as JObject;
@@ -238,6 +262,7 @@ namespace ZeroMenuTime
             Boxes.Clear();
             Levels.Clear();
             NextCosts.Clear();
+            Delivered.Clear();
         }
 
         // ---------------------------------------------------------------- building
@@ -277,7 +302,7 @@ namespace ZeroMenuTime
             return name.Replace("★", "").Replace("☆", "").Trim();
         }
 
-        /// <summary>For each material of the station's next level: how many are needed and how many are carried.</summary>
+        /// <summary>For each material of the station's next level: how many are needed and how many are there, handed in already or at hand.</summary>
         public static List<KeyValuePair<Cost, int>> Tally(Player player, int area)
         {
             var result = new List<KeyValuePair<Cost, int>>();
@@ -289,7 +314,7 @@ namespace ZeroMenuTime
             var carried = Spendable(player);
             foreach (var cost in costs)
             {
-                int have = carried.Where(item => item.TemplateId == cost.Tpl).Sum(item => item.StackObjectsCount);
+                int have = HandedIn(area, cost.Tpl) + carried.Where(item => item.TemplateId == cost.Tpl).Sum(item => item.StackObjectsCount);
                 result.Add(new KeyValuePair<Cost, int>(cost, IsFree ? Mathf.Max(have, cost.Count) : have));
             }
             return result;
@@ -441,6 +466,83 @@ namespace ZeroMenuTime
             state.Actions.Add(new InteractionAction { Name = "Save", Action = () => SaveGame.Save("at the bed"), Disabled = false });
         }
 
+        /// <summary>
+        /// Hands in whatever is at hand of the materials a station's next level still needs. They
+        /// are kept with the hideout until the level is built. Returns a line saying what happened.
+        /// </summary>
+        public static async Task<string> HandIn(int area, string name)
+        {
+            if (_building || HideoutDoors.Inside == null)
+            {
+                return "not possible right now";
+            }
+            if (!Coop.IsOwner)
+            {
+                NotificationManager.DisplayWarningNotification("Only the owner of this hideout can build here.");
+                return "only the owner builds";
+            }
+            List<Cost> costs;
+            if (!NextCosts.TryGetValue(area, out costs))
+            {
+                return name + " is fully built";
+            }
+            _building = true;
+            try
+            {
+                var player = GamePlayerOwner.MyPlayer;
+                var given = new List<Cost>();
+                foreach (var cost in costs)
+                {
+                    int left = cost.Count - HandedIn(area, cost.Tpl);
+                    int handed = 0;
+                    foreach (var item in Spendable(player).Where(item => item.TemplateId == cost.Tpl).ToList())
+                    {
+                        if (left <= 0)
+                        {
+                            break;
+                        }
+                        int take = Mathf.Min(left, item.StackObjectsCount);
+                        if (IsFree || !await LocalTrade.Take(player, item, take))
+                        {
+                            break;
+                        }
+                        left -= take;
+                        handed += take;
+                    }
+                    if (handed > 0)
+                    {
+                        given.Add(new Cost { Tpl = cost.Tpl, Count = handed });
+                    }
+                }
+                if (given.Count == 0)
+                {
+                    return "You have none of what is still needed.";
+                }
+                string body = JsonConvert.SerializeObject(new { Id = HideoutDoors.Inside, Area = area, Given = given });
+                var reply = JObject.Parse(await RequestHandler.PostJsonAsync("/zeromenutime/hideout/give", body));
+                if (!((bool?)reply["Ok"] ?? false))
+                {
+                    Plugin.Log.LogWarning("Handing in for " + name + " failed on the server: " + reply["Error"]);
+                    return "server refused: " + reply["Error"];
+                }
+                Read(reply);
+                Coop.HideoutChanged();
+                HideoutStash.Send("after handing in materials");
+                string what = string.Join(", ", given.Select(g => g.Count + " " + ItemName(g.Tpl)));
+                Plugin.Log.LogInfo("Handed in for " + name + ": " + what);
+                return "Handed in: " + what;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogError("Handing in for " + name + " failed: " + e);
+                return "failed: " + e.Message;
+            }
+            finally
+            {
+                _building = false;
+            }
+        }
+
         /// <summary>Pays for and builds the next level of a station. Returns a line saying what happened.</summary>
         public static async Task<string> Build(int area, string name)
         {
@@ -469,10 +571,10 @@ namespace ZeroMenuTime
                     return "missing " + missing;
                 }
 
-                // Materials first, out of what is carried.
+                // Materials first, out of what is carried: whatever has not been handed in already.
                 foreach (var pair in tally)
                 {
-                    int left = pair.Key.Count;
+                    int left = pair.Key.Count - HandedIn(area, pair.Key.Tpl);
                     foreach (var item in Spendable(player).Where(item => item.TemplateId == pair.Key.Tpl).ToList())
                     {
                         if (left <= 0)

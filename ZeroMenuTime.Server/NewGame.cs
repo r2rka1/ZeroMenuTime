@@ -36,7 +36,8 @@ public sealed class NewGameResponse
 /// is copied to a backup folder first.
 /// </summary>
 [Injectable(InjectionType.Singleton)]
-public sealed class NewGameService(SaveServer saveServer, CreateProfileService createProfile, JsonUtil jsonUtil, PresetHelper presetHelper, SaveGameService saveGame)
+public sealed class NewGameService(SaveServer saveServer, CreateProfileService createProfile, JsonUtil jsonUtil, PresetHelper presetHelper, SaveGameService saveGame,
+    ItemHelper itemHelper, SPTarkov.Server.Core.Helpers.Profile.InventoryHelper inventoryHelper)
 {
     /// <summary>Which door of the hideout a new character starts behind.</summary>
     public const string StartDoor = "customs";
@@ -72,7 +73,11 @@ public sealed class NewGameService(SaveServer saveServer, CreateProfileService c
         TableRewards.Clear(id);
         try
         {
-            GiveStartingKit(made);
+            var choice = StartingKit.For(made.Info?.GameVersion);
+            if (!choice.KeepEdition)
+            {
+                GiveStartingKit(made, choice.Kit);
+            }
             saveGame.StartFresh(id, made, StartDoor);
             await saveServer.SaveProfileAsync(sessionId);
         }
@@ -100,7 +105,7 @@ public sealed class NewGameService(SaveServer saveServer, CreateProfileService c
     /// little money in it. Whatever the game's edition would have handed out, worn or in the stash,
     /// is taken away first; the pockets, the knife and the dogtag stay.
     /// </summary>
-    private void GiveStartingKit(PmcData pmc)
+    private void GiveStartingKit(PmcData pmc, KitSpec? custom = null)
     {
         var inventory = pmc.Inventory!;
         var items = inventory.Items!;
@@ -155,6 +160,36 @@ public sealed class NewGameService(SaveServer saveServer, CreateProfileService c
             return mag;
         }
 
+        // The same, not yet placed anywhere: the thing first, its parts after it.
+        List<Item> Whole(string tpl)
+        {
+            var preset = presetHelper.GetDefaultPreset(new MongoId(tpl));
+            if (preset?.Items == null || preset.Items.Count == 0)
+            {
+                return [new Item { Id = new MongoId(), Template = new MongoId(tpl) }];
+            }
+            var fresh = preset.Items.ToDictionary(i => i.Id.ToString(), _ => new MongoId());
+            var parts = new List<Item>();
+            foreach (var part in preset.Items)
+            {
+                bool isRoot = part.ParentId == null || !fresh.ContainsKey(part.ParentId);
+                var copy = new Item
+                {
+                    Id = fresh[part.Id.ToString()], Template = part.Template,
+                    ParentId = isRoot ? null : fresh[part.ParentId!].ToString(), SlotId = isRoot ? null : part.SlotId,
+                };
+                if (isRoot)
+                {
+                    parts.Insert(0, copy);
+                }
+                else
+                {
+                    parts.Add(copy);
+                }
+            }
+            return parts;
+        }
+
         // A thing that comes in parts (the pistol, the armour with its soft plates), from the game's own default build of it.
         string? Built(string tpl, string slot)
         {
@@ -184,6 +219,84 @@ public sealed class NewGameService(SaveServer saveServer, CreateProfileService c
                 }
             }
             return root;
+        }
+
+        if (custom != null)
+        {
+            // The owner's own kit, from startingkit.json.
+            string? container = null;
+            foreach (var worn in custom.Worn ?? new())
+            {
+                if (keep.Contains(worn.Key) || string.IsNullOrWhiteSpace(worn.Value) || !MongoId.IsValidMongoId(worn.Value) || !itemHelper.GetItem(new MongoId(worn.Value)).Key)
+                {
+                    Console.WriteLine("[ZeroMenuTime] Starting kit: '" + worn.Value + "' for slot " + worn.Key + " is left out (unknown item, or a slot that is kept)");
+                    continue;
+                }
+                string? id = Built(worn.Value, worn.Key);
+                if (worn.Key == "SecuredContainer")
+                {
+                    container = id;
+                }
+            }
+            var loose = new List<KitItem>(custom.Stash ?? []);
+            int money = Math.Clamp(custom.Roubles, 0, 50000000);
+            if (money > 0 && container != null)
+            {
+                Add(Roubles, container, "main", 0, 0, new Upd { StackObjectsCount = Math.Min(money, 500000) });
+                money -= Math.Min(money, 500000);
+            }
+            if (money > 0)
+            {
+                loose.Add(new KitItem { Tpl = Roubles, Count = money });
+            }
+            if (stash == null || loose.Count == 0)
+            {
+                return;
+            }
+            // Laid in the stash row by row, as the server places anything it adds to a stash.
+            int[,] map = inventoryHelper.GetContainerMap(10, 28, [], new MongoId(stash));
+            int left = 0;
+            foreach (var entry in loose)
+            {
+                if (string.IsNullOrWhiteSpace(entry.Tpl) || !MongoId.IsValidMongoId(entry.Tpl))
+                {
+                    Console.WriteLine("[ZeroMenuTime] Starting kit: '" + entry.Tpl + "' is not an item id; left out");
+                    continue;
+                }
+                var known = itemHelper.GetItem(new MongoId(entry.Tpl));
+                if (!known.Key)
+                {
+                    Console.WriteLine("[ZeroMenuTime] Starting kit: item '" + entry.Tpl + "' is unknown; left out");
+                    continue;
+                }
+                int stackSize = Math.Max(1, known.Value.Properties?.StackMaxSize ?? 1);
+                int count = Math.Clamp(entry.Count, 1, 100000);
+                while (count > 0)
+                {
+                    int stack = Math.Min(count, stackSize);
+                    count -= stack;
+                    var made = Whole(entry.Tpl);
+                    if (stackSize > 1)
+                    {
+                        made[0].Upd = new Upd { StackObjectsCount = stack };
+                    }
+                    var placed = inventoryHelper.PlaceItemInContainer(map, made, stash);
+                    if (placed.Success ?? false)
+                    {
+                        items.AddRange(made);
+                    }
+                    else
+                    {
+                        left += stack;
+                        count = 0;
+                    }
+                }
+            }
+            if (left > 0)
+            {
+                Console.WriteLine("[ZeroMenuTime] Starting kit: " + left + " thing(s) did not fit in the stash and were left out");
+            }
+            return;
         }
 
         string secure = Add(Alpha, gear, "SecuredContainer");
@@ -326,6 +439,7 @@ public sealed class NewGameLoader(NewGameService newGame) : IOnLoad
 {
     public Task OnLoadAsync(CancellationToken cancellationToken)
     {
+        StartingKit.EnsureFile();
         NewGameService.Instance = newGame;
         try
         {

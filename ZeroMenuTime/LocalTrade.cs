@@ -66,6 +66,13 @@ namespace ZeroMenuTime
         /// The trade screen is built around one "stash" grid. Give it a stand-in stash whose grid is the
         /// player's backpack, so the player side of the screen shows what is in the pack.
         /// </summary>
+        /// <summary>How many things the sell list would hold now, for the test harness.</summary>
+        public static int OfferedCount(Player player)
+        {
+            var fake = Singleton<ItemFactory>.Instance.CreateFakeStash();
+            return BuildCarriedList(player, fake).Items.Count();
+        }
+
         public static Stash BuildPackStash(Player player)
         {
             var fake = Singleton<ItemFactory>.Instance.CreateFakeStash();
@@ -84,15 +91,25 @@ namespace ZeroMenuTime
         /// </summary>
         private static Grid BuildCarriedList(Player player, Stash owner)
         {
-            var list = new ReferenceGrid("hideout", 10, 25, true, false, new ItemFilter[0], owner);
-            foreach (var grid in CarriedGrids(player))
+            bool deep = Plugin.SellFromBags != null && Plugin.SellFromBags.Value;
+            var list = new ReferenceGrid("hideout", 10, deep ? 80 : 25, true, false, new ItemFilter[0], owner);
+            var grids = new Queue<Grid>(CarriedGrids(player));
+            while (grids.Count > 0)
             {
-                foreach (var item in grid.Items.ToList())
+                foreach (var item in grids.Dequeue().Items.ToList())
                 {
                     // A case or pouch with things in it is not for sale as it is: it would take its
-                    // contents with it. Emptied, it is listed.
+                    // contents with it. Emptied, it is listed. With the setting its contents are listed.
                     if (HasThingsInside(item))
                     {
+                        // Only what lies in a bag's grids: a loaded magazine or a gun with parts is one thing.
+                        if (deep && item is CompoundItem bag && bag.Grids != null && bag.Grids.Length > 0)
+                        {
+                            foreach (var inner in bag.Grids)
+                            {
+                                grids.Enqueue(inner);
+                            }
+                        }
                         continue;
                     }
                     var added = list.AddAnywhere(item, EErrorHandlingType.Ignore);

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Comfort.Common;
+using Diz.Jobs;
 using EFT;
 using EFT.Communications;
 using EFT.InventoryLogic;
@@ -154,6 +155,27 @@ namespace ZeroMenuTime
             };
             _registered = owner;
             Plugin.Log.LogInfo("Shared stash " + _stash.Id + " registered with the raid: " + Count() + " item(s)");
+        }
+
+        /// <summary>
+        /// The raid has models only for what was in it at the start. Something leaving the stash for
+        /// the player's gear has its models loaded, so that it can be held and fitted like the rest.
+        /// </summary>
+        public static async void LoadModels(Item item)
+        {
+            try
+            {
+                var resources = item.GetAllItems().SelectMany(x => x.Template.AllResources).ToArray();
+                if (resources.Length > 0)
+                {
+                    await Singleton<ObjectsFactory>.Instance.LoadBundlesAndCreatePools(
+                        ObjectsFactory.PoolsCategory.Raid, ObjectsFactory.AssemblyType.Local, resources, JobYieldPriority.General);
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("Loading the models of a stash item failed: " + e.Message);
+            }
         }
 
         private static void Build(string hideout, JObject reply)

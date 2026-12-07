@@ -23,7 +23,7 @@ using UnityEngine.SceneManagement;
 
 namespace ZeroMenuTime
 {
-    [BepInPlugin("com.r2rka1.zeromenutime", "r2rka1-ZeroMenuTime", "2.1.4")]
+    [BepInPlugin("com.r2rka1.zeromenutime", "r2rka1-ZeroMenuTime", "2.2.0")]
     [BepInDependency("dev.oogabooga.spt-vagabond", BepInDependency.DependencyFlags.SoftDependency)]
     // Loaded after UI Fixes, so its in-raid modding rule can be lifted inside the hideout.
     [BepInDependency("com.tyfon.uifixes", BepInDependency.DependencyFlags.SoftDependency)]
@@ -31,6 +31,7 @@ namespace ZeroMenuTime
     {
         public static ManualLogSource Log;
         public static ConfigEntry<bool> ShowMarkers;
+        public static ConfigEntry<bool> SellFromBags, ModdingInRooms, SwapContainerIndoors, HandInMaterials;
         public static ConfigEntry<KeyboardShortcut> CaptureKey;
 
         /// <summary>The player's stash, saved before the raid loader clears it.</summary>
@@ -54,6 +55,14 @@ namespace ZeroMenuTime
             Log = Logger;
             ShowMarkers = Config.Bind("General", "Show trader markers", true,
                 "Show a visible box where each trader stands. Turn off once real props are placed.");
+            HandInMaterials = Config.Bind("Hideout", "Hand in building materials bit by bit", false,
+                "A station's window gets a button that hands in whatever you have of the materials its next level needs. They are kept there until the rest is brought, and the level is built once everything is in. Off: a level is paid for all at once.");
+            SellFromBags = Config.Bind("Inventory", "Sell the contents of carried bags", false,
+                "At a trader, also offer what lies inside the bags and cases within your backpack, rig and pockets. Off: only loose items are offered and a bag must be emptied first. A bag itself is offered only once it is empty, either way.");
+            ModdingInRooms = Config.Bind("Inventory", "Full weapon modding in trader rooms", false,
+                "Inside a trader's room a weapon can be taken apart completely, vital parts included, as it can in the hideout. The weapon in your hands keeps its vital parts. Off: only in the hideout.");
+            SwapContainerIndoors = Config.Bind("Inventory", "Swap the secure container indoors", false,
+                "Inside the hideout or a trader's room the secure container can be taken off and another put on. Off: it stays in its slot for the whole raid, as in the game.");
             CaptureKey = Config.Bind("General", "Capture position key", new KeyboardShortcut(KeyCode.F10),
                 "In raid: writes your current map and position to captured_positions.txt so a trader can be placed there.");
 
@@ -92,7 +101,7 @@ namespace ZeroMenuTime
                 new RaidStopPatch(), new SkipResultsPatch(), new MenuShownPatch(), new HideoutLeftPatch(), new QuestHandInNoticePatch(), new QuestRewardItemsPatch(), new AfterlifeKillPatch(), new IndoorAmbientPatch(), new IndoorReflectionPatch(), new QuestStartItemsPatch(), new RepairMenuPatch(),
                 new EnergyDrainPatch(), new HydrationDrainPatch(),
                 new RoomIndoorPatch(), new RoomIndoorBasePatch(),
-                new BunkerLevelSettingsAwakePatch(), new BunkerLevelSettingsDestroyPatch(), new BunkerEnvironmentDestroyPatch(), new MainMenuPatch(), new RangeBestScorePatch(), new HideoutMovePathPatch(), new HideoutModMovePatch(), new UiFixesInRaidPatch(), new MenuInventoryKeyPatch(), new MenuBarInventoryKeyPatch(), new LevelPhysicsPatch(), new IndoorRainPatch(), new IndoorWettingPatch(), new IndoorShelterPatch(), new AirdropHoldPatch(), new WeatherCalendarPatch(),
+                new BunkerLevelSettingsAwakePatch(), new BunkerLevelSettingsDestroyPatch(), new BunkerEnvironmentDestroyPatch(), new MainMenuPatch(), new RangeBestScorePatch(), new HideoutMovePathPatch(), new HideoutModMovePatch(), new UiFixesInRaidPatch(), new MenuInventoryKeyPatch(), new MenuBarInventoryKeyPatch(), new LevelPhysicsPatch(), new IndoorRainPatch(), new IndoorWettingPatch(), new IndoorShelterPatch(), new AirdropHoldPatch(), new WeatherCalendarPatch(), new NoServicesInRaidPatch(), new TraderTabsUnlockPatch(), new ModLockedStatePatch(), new SecureContainerSwapPatch(),
             };
             if (Net.Headless)
             {

@@ -199,6 +199,10 @@ Press **F12** in game and open **r2rka1-ZeroMenuTime**.
 | General | Show the guide at start | on | Show the guide over the main menu when the game starts |
 | General | Remove the hideout exits of Vagabond | on | Switch off Vagabond's own exits to its menu hideout, which serve no purpose with this mod's hideout |
 | General | Capture position key | F10 | Write your position to `captured_positions.txt`, for placing doors and spots |
+| Inventory | Sell the contents of carried bags | off | At a trader, also offer what lies inside the bags and cases within your backpack, rig and pockets. A bag itself is offered only once it is empty |
+| Inventory | Full weapon modding in trader rooms | off | In a trader's room a weapon can be taken apart completely, as in the hideout. The weapon in your hands keeps its vital parts |
+| Inventory | Swap the secure container indoors | off | In the hideout or a trader's room the secure container can be taken off and another put on |
+| Hideout | Hand in building materials bit by bit | off | A station's window gets a button that hands in what you have of the materials its next level needs; the level is built once everything is in |
 | Trader rooms | Put traders in rooms | on | Off: traders stand in the open and deliveries go straight into your gear |
 | Trader rooms | Furnish rooms from the game | on | Off: plain rooms |
 | Trader rooms | Room depth below the door | 300 | How far under the map the rooms are built, in metres |
@@ -235,6 +239,17 @@ every door with a picture: **[docs/trader-places.md](docs/trader-places.md)**.
 | Custom trader - NAME | Figure | Fence | Whose figure stands in the room |
 | Saving | Save after travelling to another map | off | Saves each time you arrive on another map, at the way in you came by |
 
+### The starting kit
+
+What a new character starts with (also after **Reset**) is set on the server, in `SPT_Runtime/user/mods/ZeroMenuTime/startingkit.json`. The server writes the file the first time it starts with this version, with an explanation at the top.
+
+- `"Mode": "Default"`: the mod's small kit (a pistol, soft armour, a rig, a backpack, medicine, 30,000 roubles).
+- `"Mode": "Edition"`: what your edition of the game gives.
+- `"Mode": "Custom"`: the kit listed under `Custom`: what is worn, by slot, the roubles, and things laid in the hideout's stash.
+- `Editions`: a kit for one edition, used for characters of that edition whatever the mode.
+
+An update of the mod does not overwrite the file.
+
 ### Placing doors yourself
 
 Every trader door is placed on a real door of the map (see "Where the doors are"). A trader added at a new spot gets a door against the nearest building wall. To move one:
@@ -249,7 +264,8 @@ Hideout doors can be moved the same way in `hideouts.json`.
 ## Known limits
 
 - Rooms are bare for about half a minute after a raid starts, while their furniture is fetched. Using a door earlier waits behind a dark screen until it is ready.
-- Only the backpack (or the rig) is offered for selling; payment and purchases use everything you carry.
+- Loose items in the backpack, rig, pockets and secure container are offered for selling, and with the setting what lies in bags inside them; payment and purchases use everything you carry.
+- A trader's Services tab (Ragman's clothing) is greyed out: it cannot work inside a raid.
 - Barter trades paid with items do not count toward trader loyalty.
 - Air filters and the Equipment Stand's outfits are not built.
 - With **When you die** on KeepItems, gear lost in a death is still reported to insurance, so insured items can come back twice after the save is restored.
