@@ -23,7 +23,7 @@ using UnityEngine.SceneManagement;
 
 namespace ZeroMenuTime
 {
-    [BepInPlugin("com.r2rka1.zeromenutime", "r2rka1-ZeroMenuTime", "2.2.0")]
+    [BepInPlugin("com.r2rka1.zeromenutime", "r2rka1-ZeroMenuTime", "2.2.1")]
     [BepInDependency("dev.oogabooga.spt-vagabond", BepInDependency.DependencyFlags.SoftDependency)]
     // Loaded after UI Fixes, so its in-raid modding rule can be lifted inside the hideout.
     [BepInDependency("com.tyfon.uifixes", BepInDependency.DependencyFlags.SoftDependency)]
@@ -101,7 +101,7 @@ namespace ZeroMenuTime
                 new RaidStopPatch(), new SkipResultsPatch(), new MenuShownPatch(), new HideoutLeftPatch(), new QuestHandInNoticePatch(), new QuestRewardItemsPatch(), new AfterlifeKillPatch(), new IndoorAmbientPatch(), new IndoorReflectionPatch(), new QuestStartItemsPatch(), new RepairMenuPatch(),
                 new EnergyDrainPatch(), new HydrationDrainPatch(),
                 new RoomIndoorPatch(), new RoomIndoorBasePatch(),
-                new BunkerLevelSettingsAwakePatch(), new BunkerLevelSettingsDestroyPatch(), new BunkerEnvironmentDestroyPatch(), new MainMenuPatch(), new RangeBestScorePatch(), new HideoutMovePathPatch(), new HideoutModMovePatch(), new UiFixesInRaidPatch(), new MenuInventoryKeyPatch(), new MenuBarInventoryKeyPatch(), new LevelPhysicsPatch(), new IndoorRainPatch(), new IndoorWettingPatch(), new IndoorShelterPatch(), new AirdropHoldPatch(), new WeatherCalendarPatch(), new NoServicesInRaidPatch(), new TraderTabsUnlockPatch(), new ModLockedStatePatch(), new SecureContainerSwapPatch(),
+                new BunkerLevelSettingsAwakePatch(), new BunkerLevelSettingsDestroyPatch(), new BunkerEnvironmentDestroyPatch(), new MainMenuPatch(), new RangeBestScorePatch(), new HideoutMovePathPatch(), new HideoutModMovePatch(), new UiFixesInRaidPatch(), new MenuInventoryKeyPatch(), new MenuBarInventoryKeyPatch(), new LevelPhysicsPatch(), new IndoorRainPatch(), new IndoorWettingPatch(), new IndoorShelterPatch(), new AirdropHoldPatch(), new WeatherCalendarPatch(), new NoServicesInRaidPatch(), new QuestHandoverAmountPatch(), new TraderTabsUnlockPatch(), new ModLockedStatePatch(), new SecureContainerSwapPatch(),
             };
             if (Net.Headless)
             {
