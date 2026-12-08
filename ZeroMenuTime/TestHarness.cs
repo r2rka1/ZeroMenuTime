@@ -1425,6 +1425,109 @@ namespace ZeroMenuTime
                     }
                     break;
                 }
+                case "r221":
+                {
+                    // Checks for reports that came after 2.2.0.
+                    string what = parts.Length > 1 ? parts[1] : "";
+                    if (what == "cash")
+                    {
+                        // Every currency zStack carried and what it lies in; what the repair window counts.
+                        foreach (var zStack in LocalTrade.CarriedItems(player).Where(i => CurrencyUtil.IsCurrencyId(i.TemplateId)))
+                        {
+                            var zHolder = zStack.Parent != null && zStack.Parent.Container != null ? zStack.Parent.Container.ParentItem : null;
+                            var zOuter = zHolder != null && zHolder.Parent != null && zHolder.Parent.Container != null ? zHolder.Parent.Container.ParentItem : null;
+                            Report("  " + zStack.StackObjectsCount + " " + zStack.ShortName.Localized() + " in " + (zHolder != null ? zHolder.ShortName.Localized() : "?")
+                                   + (zOuter != null ? " in " + zOuter.ShortName.Localized() : ""));
+                        }
+                        var zSums = InventoryExtension.GetMoneySums(Repairs.RoublesAtHand());
+                        Report("repair window counts " + zSums[ECurrencyType.RUB] + " roubles; carried roubles " + Afterlife.CarriedRoubles(player));
+                        break;
+                    }
+                    if (what == "into" && parts.Length > 3)
+                    {
+                        // r221 into THING HOLDER: moves a carried zThing whose name holds THING into the carried container whose name holds HOLDER.
+                        string thingWord = parts[2].Replace('_', ' '), holderWord = parts[3].Replace('_', ' ');
+                        var zAll = LocalTrade.CarriedItems(player);
+                        var zThing = zAll.FirstOrDefault(i => i.ShortName.Localized().IndexOf(thingWord, StringComparison.OrdinalIgnoreCase) >= 0);
+                        var zHolder = zAll.OfType<CompoundItem>().FirstOrDefault(c => c.Grids != null && c.Grids.Length > 0 && c != zThing
+                            && c.ShortName.Localized().IndexOf(holderWord, StringComparison.OrdinalIgnoreCase) >= 0);
+                        if (zThing == null || zHolder == null)
+                        {
+                            Report("FAILED zThing " + (zThing != null) + ", zHolder " + (zHolder != null));
+                            break;
+                        }
+                        ItemAddress zRoom = null;
+                        foreach (var grid in zHolder.Grids)
+                        {
+                            zRoom = grid.FindLocationForItem(zThing);
+                            if (zRoom != null)
+                            {
+                                break;
+                            }
+                        }
+                        if (zRoom == null)
+                        {
+                            Report("FAILED no zRoom in " + zHolder.ShortName.Localized());
+                            break;
+                        }
+                        var zMove = ItemManipulator.Move(zThing, zRoom, player.InventoryController, Net.Coop);
+                        if (zMove.Failed)
+                        {
+                            Report("FAILED " + zMove.Error);
+                            break;
+                        }
+                        if (Net.Coop)
+                        {
+                            player.InventoryController.TryRunNetworkTransaction(zMove, null);
+                        }
+                        yield return new WaitForSecondsRealtime(0.5f);
+                        Report(zThing.ShortName.Localized() + " put into " + zHolder.ShortName.Localized());
+                        break;
+                    }
+                    if (what == "quest" && parts.Length > 2)
+                    {
+                        // r221 quest ID [start|handover]: a zQuest's hand-over conditions; start it, or hand over as the Tasks tab does.
+                        var zQuest = player.QuestController.Quests.FirstOrDefault(q => q.Id == parts[2]);
+                        if (zQuest == null)
+                        {
+                            Report("FAILED the character has no such quest");
+                            break;
+                        }
+                        string zVerb = parts.Length > 3 ? parts[3] : "";
+                        if (zVerb == "start")
+                        {
+                            player.QuestController.SetConditionalStatus(zQuest, EFT.Quests.EQuestStatus.Started);
+                        }
+                        Report("quest " + zQuest.Id + " is " + zQuest.QuestStatus);
+                        foreach (var zPair in zQuest.ProgressCheckers.ToArray())
+                        {
+                            var zCondition = zPair.Key as EFT.Quests.ConditionHandoverItem;
+                            if (zCondition == null)
+                            {
+                                continue;
+                            }
+                            var zItems = EFT.Quests.ConditionalController<EFT.Quests.Quest>.GetItemsForCondition(player.Profile.Inventory, zCondition);
+                            Report("  hand over " + zCondition.value + ": at " + zPair.Value.CurrentValue + ", done " + zQuest.IsConditionDone(zCondition) + "; the game would take "
+                                   + zItems.Length + " stack(s), " + zItems.Sum(i => i.StackObjectsCount) + " in all");
+                            if (zVerb == "handover" && zItems.Length > 0)
+                            {
+                                var zHanded = player.QuestController.HandoverItem(zQuest, zCondition, zItems, true);
+                                while (!zHanded.IsCompleted)
+                                {
+                                    yield return null;
+                                }
+                                yield return new WaitForSecondsRealtime(1f);
+                                var zLeft = EFT.Quests.ConditionalController<EFT.Quests.Quest>.GetItemsForCondition(player.Profile.Inventory, zCondition);
+                                Report("  zHanded over: " + (zHanded.Result != null && zHanded.Result.Succeed ? "ok" : "failed " + (zHanded.Result != null ? zHanded.Result.Error : ""))
+                                       + "; now at " + zQuest.ProgressCheckers[zCondition].CurrentValue + ", done " + zQuest.IsConditionDone(zCondition) + ", zQuest " + zQuest.QuestStatus
+                                       + "; still carried " + zLeft.Sum(i => i.StackObjectsCount));
+                            }
+                        }
+                        break;
+                    }
+                    Report("FAILED r221 cash|into|quest");
+                    break;
+                }
                 case "r220":
                 {
                     // Checks for what came with 2.2.0.

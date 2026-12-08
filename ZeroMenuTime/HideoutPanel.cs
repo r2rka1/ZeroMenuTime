@@ -350,7 +350,13 @@ namespace ZeroMenuTime
                     Row(left, pair.Key.Tpl, HideoutStations.FullName(pair.Key.Tpl), Stock(pair.Value, pair.Key.Count), 40f);
                     affordable &= pair.Value >= pair.Key.Count;
                 }
-                if (tally.Count == 0)
+                string builtFirst = HideoutStations.BuiltFirst(_area);
+                if (builtFirst != null)
+                {
+                    Text(left, "Needs " + builtFirst + " first.", 18f, Dim, false);
+                    affordable = false;
+                }
+                else if (tally.Count == 0)
                 {
                     Text(left, "Needs nothing.", 18f, Dim, false);
                 }

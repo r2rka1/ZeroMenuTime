@@ -543,12 +543,35 @@ namespace ZeroMenuTime
             }
         }
 
+        /// <summary>
+        /// The second weapon rack costs nothing: in the game its only condition is the first rack
+        /// at that level. That one condition is kept, or the rack could be had for free before
+        /// the first. Null when nothing stands in the way; else what has to be built first.
+        /// </summary>
+        public static string BuiltFirst(int area)
+        {
+            if (area != (int)EAreaType.WeaponStandSecondary)
+            {
+                return null;
+            }
+            int own, first;
+            Levels.TryGetValue(area, out own);
+            Levels.TryGetValue((int)EAreaType.WeaponStand, out first);
+            return first > own ? null : "the Weapon Rack at level " + (own + 1);
+        }
+
         /// <summary>Pays for and builds the next level of a station. Returns a line saying what happened.</summary>
         public static async Task<string> Build(int area, string name)
         {
             if (_building || HideoutDoors.Inside == null)
             {
                 return "not possible right now";
+            }
+            string first = BuiltFirst(area);
+            if (first != null)
+            {
+                NotificationManager.DisplayWarningNotification("Build " + first + " first.");
+                return "needs " + first + " first";
             }
             if (!Coop.IsOwner)
             {

@@ -1319,6 +1319,13 @@ public sealed class HideoutsService(
                 return new HideoutResponse { Error = "No station numbered " + request.Area };
             }
             int before = area.Level ?? 0;
+            // The second weapon rack costs nothing; its one condition in the game, the first rack at
+            // that level, is kept, or it could be had for free before the first.
+            if (area.Type == HideoutAreas.WeaponStandSecondary
+                && (pmc.Hideout.Areas?.FirstOrDefault(a => a.Type == HideoutAreas.WeaponStand)?.Level ?? 0) <= before)
+            {
+                return new HideoutResponse { Error = "The Weapon Rack has to be at level " + (before + 1) + " first" };
+            }
             // The server's own "construction finished" step: level, bonuses, a bigger stash, skill points.
             hideoutController.UpgradeComplete(pmc, new HideoutUpgradeCompleteRequestData
             {

@@ -156,6 +156,92 @@ namespace ZeroMenuTime
     }
 
     /// <summary>
+    /// Handing things over for a quest inside a raid, the game takes every matching thing the
+    /// character has and counts them all: asked for 5,000 dollars with 7,000 carried, all 7,000
+    /// went. Here only what the objective still needs is taken, the last stack split.
+    /// </summary>
+    public class QuestHandoverAmountPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(QuestControllerClientLocalGame), nameof(QuestControllerClientLocalGame.HandoverItem));
+        }
+
+        [PatchPrefix]
+        public static bool Prefix(QuestControllerClientLocalGame __instance, Quest quest, ConditionItem condition, Item[] items, ref Task<IResult> __result)
+        {
+            try
+            {
+                var player = EFT.GamePlayerOwner.MyPlayer;
+                ConditionProgressChecker checker;
+                if (!Repairs.InRaid || player == null || quest == null || condition == null || items == null
+                    || quest.QuestStatus != EQuestStatus.Started || !quest.ProgressCheckers.TryGetValue(condition, out checker))
+                {
+                    return true;
+                }
+                int need = (int)Math.Ceiling((double)condition.value - checker.CurrentValue);
+                int offered = 0;
+                foreach (var item in items)
+                {
+                    offered += item != null ? item.StackObjectsCount : 0;
+                }
+                if (need <= 0 || offered <= need)
+                {
+                    // Nothing too many: the game's own way does.
+                    return true;
+                }
+                __result = TakeOnly(player, quest, condition, items, need);
+                return false;
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("Quest hand-over: left to the game (" + e.Message + ")");
+                return true;
+            }
+        }
+
+        private static async Task<IResult> TakeOnly(EFT.Player player, Quest quest, ConditionItem condition, Item[] items, int need)
+        {
+            int taken = 0;
+            try
+            {
+                // Whole small stacks first, so that as few stacks as possible are left cut.
+                foreach (var item in System.Linq.Enumerable.OrderBy(items, i => i.StackObjectsCount))
+                {
+                    if (taken >= need)
+                    {
+                        break;
+                    }
+                    int take = Math.Min(need - taken, item.StackObjectsCount);
+                    if (!await LocalTrade.Take(player, item, take))
+                    {
+                        break;
+                    }
+                    taken += take;
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Log.LogWarning("Quest hand-over stopped: " + e.Message);
+            }
+            if (taken > 0)
+            {
+                // Whatever was really taken counts, as in the game's own step.
+                player.Profile.GetTaskConditionCounter(quest, condition.id).Value += taken;
+                quest.CheckForStatusChange(false, true);
+                quest.ProgressCheckers[condition].CallConditionChanged();
+                Plugin.Log.LogInfo("Quest hand-over: took " + taken + " of the " + need + " still needed for " + quest.Id);
+            }
+            if (taken < need)
+            {
+                NotificationManager.DisplayWarningNotification("Not everything could be handed over.");
+                return new FailedResult("Failed to handover item");
+            }
+            return SuccessfulResult.New;
+        }
+    }
+
+    /// <summary>
     /// Starting a quest in a raid only changes its status in the game; the items some quests give
     /// at the start never came. They are asked for from the server, which leaves them with the
     /// quest's trader, and laid on that trader's table.
