@@ -20,9 +20,8 @@ namespace ZeroMenuTime
         private static Type _viewType, _defType;
         private static MethodInfo _add, _byCategory, _toMap;
         private static PropertyInfo _mapDef;
-        private static float _nextCheck, _nextSearch;
-        // Searching a whole map's scene for the map view is slow enough to feel; it is done
-        // rarely, and the views found are remembered.
+        private static float _nextCheck;
+        // The map views of Dynamic Maps: noted as they are made (see Ready), never searched for again.
         private static readonly List<UnityEngine.Object> Views = new List<UnityEngine.Object>();
         private static readonly HashSet<string> Added = new HashSet<string>();
 
@@ -62,12 +61,46 @@ namespace ZeroMenuTime
                     return false;
                 }
                 _viewType = view;
+                // Every map view made from now on is noted as it is made; those there already are
+                // looked up once, shut ones too. Searching the scene again and again for a map
+                // that had not been opened yet stopped the game for a moment every 20 seconds.
+                var create = view.GetMethod("Create", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                if (create != null)
+                {
+                    new HarmonyLib.Harmony("com.r2rka1.zeromenutime.mapmarkers").Patch(create,
+                        postfix: new HarmonyLib.HarmonyMethod(typeof(MapMarkers).GetMethod(nameof(Created), BindingFlags.NonPublic | BindingFlags.Static)));
+                }
+                else
+                {
+                    Plugin.Log.LogWarning("Dynamic Maps has changed; a map opened later may get no door markers");
+                }
+                Views.AddRange(Resources.FindObjectsOfTypeAll(_viewType));
             }
             catch (Exception e)
             {
                 Plugin.Log.LogWarning("Door markers: " + e.Message);
             }
             return _viewType != null;
+        }
+
+        /// <summary>For testing: how many map views are known, and how many of them show a map.</summary>
+        public static string Known()
+        {
+            int shown = 0;
+            foreach (var view in Views)
+            {
+                shown += view != null && _mapDef.GetValue(view, null) != null ? 1 : 0;
+            }
+            return Views.Count + " map views known, " + shown + " with a map, " + Added.Count + " markers added";
+        }
+
+        private static void Created(object __result)
+        {
+            var view = __result as UnityEngine.Object;
+            if (view != null && !Views.Contains(view))
+            {
+                Views.Add(view);
+            }
         }
 
         /// <summary>Called every frame; looks once a second for a map that is showing this raid's map without our markers.</summary>
@@ -86,11 +119,6 @@ namespace ZeroMenuTime
             try
             {
                 Views.RemoveAll(view => view == null);
-                if (Views.Count == 0 && Time.unscaledTime >= _nextSearch)
-                {
-                    _nextSearch = Time.unscaledTime + 20f;
-                    Views.AddRange(UnityEngine.Object.FindObjectsOfType(_viewType));
-                }
                 foreach (var found in Views)
                 {
                     var def = _mapDef.GetValue(found, null);

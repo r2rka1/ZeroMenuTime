@@ -1203,6 +1203,34 @@ namespace ZeroMenuTime
                     Report("undying is " + (Plugin.Undying.Value ? "on" : "off"));
                     break;
                 }
+                case "perf":
+                {
+                    // Logs every long frame and every per-frame step of the mod that takes over 1.5 ms.
+                    if (parts.Length > 1 && parts[1].ToLowerInvariant() == "map")
+                    {
+                        // Opens the map of Dynamic Maps the way its key does, to see the door markers arrive.
+                        UnityEngine.Object zScreen = null;
+                        foreach (var zAssembly in AppDomain.CurrentDomain.GetAssemblies())
+                        {
+                            var zType = zAssembly.GetName().Name == "DynamicMaps" ? zAssembly.GetType("DynamicMaps.UI.ModdedMapScreen") : null;
+                            var zAll = zType != null ? Resources.FindObjectsOfTypeAll(zType) : null;
+                            zScreen = zAll != null && zAll.Length > 0 ? zAll[0] : zScreen;
+                        }
+                        if (zScreen == null)
+                        {
+                            Report("FAILED no map screen of Dynamic Maps");
+                            break;
+                        }
+                        zScreen.GetType().GetMethod("Show", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public).Invoke(zScreen, new object[] { false });
+                        yield return new WaitForSecondsRealtime(4f);
+                        Report("map open: " + MapMarkers.Known());
+                        zScreen.GetType().GetMethod("Hide", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public).Invoke(zScreen, null);
+                        break;
+                    }
+                    Plugin.Perf = parts.Length > 1 && parts[1].ToLowerInvariant() == "on";
+                    Report("perf is " + (Plugin.Perf ? "on" : "off") + "; " + WorldClock.TimersKnown() + "; " + (GamePlayerOwner.MyPlayer != null ? MapMarkers.Known() : ""));
+                    break;
+                }
                 case "die":
                 {
                     // Kills the character, to test what a death does. Undying must be off.

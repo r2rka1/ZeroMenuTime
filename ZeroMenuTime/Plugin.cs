@@ -23,7 +23,7 @@ using UnityEngine.SceneManagement;
 
 namespace ZeroMenuTime
 {
-    [BepInPlugin("com.r2rka1.zeromenutime", "r2rka1-ZeroMenuTime", "2.2.1")]
+    [BepInPlugin("com.r2rka1.zeromenutime", "r2rka1-ZeroMenuTime", "2.2.2")]
     [BepInDependency("dev.oogabooga.spt-vagabond", BepInDependency.DependencyFlags.SoftDependency)]
     // Loaded after UI Fixes, so its in-raid modding rule can be lifted inside the hideout.
     [BepInDependency("com.tyfon.uifixes", BepInDependency.DependencyFlags.SoftDependency)]
@@ -101,7 +101,7 @@ namespace ZeroMenuTime
                 new RaidStopPatch(), new SkipResultsPatch(), new MenuShownPatch(), new HideoutLeftPatch(), new QuestHandInNoticePatch(), new QuestRewardItemsPatch(), new AfterlifeKillPatch(), new IndoorAmbientPatch(), new IndoorReflectionPatch(), new QuestStartItemsPatch(), new RepairMenuPatch(),
                 new EnergyDrainPatch(), new HydrationDrainPatch(),
                 new RoomIndoorPatch(), new RoomIndoorBasePatch(),
-                new BunkerLevelSettingsAwakePatch(), new BunkerLevelSettingsDestroyPatch(), new BunkerEnvironmentDestroyPatch(), new MainMenuPatch(), new RangeBestScorePatch(), new HideoutMovePathPatch(), new HideoutModMovePatch(), new UiFixesInRaidPatch(), new MenuInventoryKeyPatch(), new MenuBarInventoryKeyPatch(), new LevelPhysicsPatch(), new IndoorRainPatch(), new IndoorWettingPatch(), new IndoorShelterPatch(), new AirdropHoldPatch(), new WeatherCalendarPatch(), new NoServicesInRaidPatch(), new QuestHandoverAmountPatch(), new TraderTabsUnlockPatch(), new ModLockedStatePatch(), new SecureContainerSwapPatch(),
+                new BunkerLevelSettingsAwakePatch(), new BunkerLevelSettingsDestroyPatch(), new BunkerEnvironmentDestroyPatch(), new MainMenuPatch(), new RangeBestScorePatch(), new HideoutMovePathPatch(), new HideoutModMovePatch(), new UiFixesInRaidPatch(), new MenuInventoryKeyPatch(), new MenuBarInventoryKeyPatch(), new LevelPhysicsPatch(), new IndoorRainPatch(), new IndoorWettingPatch(), new IndoorShelterPatch(), new AirdropHoldPatch(), new WeatherCalendarPatch(), new RaidTimerShownPatch(), new NoServicesInRaidPatch(), new QuestHandoverAmountPatch(), new TraderTabsUnlockPatch(), new ModLockedStatePatch(), new SecureContainerSwapPatch(),
             };
             if (Net.Headless)
             {
@@ -307,6 +307,51 @@ namespace ZeroMenuTime
             GUI.color = before;
         }
 
+        /// <summary>Testing ("perf on"): which of the per-frame steps takes long, and every long frame.</summary>
+        public static bool Perf;
+        private static readonly System.Diagnostics.Stopwatch PerfWatch = new System.Diagnostics.Stopwatch();
+        private static readonly KeyValuePair<string, Action>[] PerfTicks =
+        {
+            new KeyValuePair<string, Action>("TestHarness", TestHarness.Tick),
+            new KeyValuePair<string, Action>("RewardTable", RewardTable.Tick),
+            new KeyValuePair<string, Action>("WorldClock", WorldClock.Tick),
+            new KeyValuePair<string, Action>("HideoutBoosts", HideoutBoosts.Tick),
+            new KeyValuePair<string, Action>("MainMenu", MainMenu.Tick),
+            new KeyValuePair<string, Action>("HideoutPanel", HideoutPanel.Tick),
+            new KeyValuePair<string, Action>("IndoorLight", IndoorLight.Tick),
+            new KeyValuePair<string, Action>("MapMarkers", MapMarkers.Tick),
+            new KeyValuePair<string, Action>("HideoutPower", HideoutPower.Tick),
+            new KeyValuePair<string, Action>("Presence", Presence.Tick),
+            new KeyValuePair<string, Action>("Rest", Rest.Tick),
+            new KeyValuePair<string, Action>("Prompt", Prompt.Tick),
+            new KeyValuePair<string, Action>("Afterlife", Afterlife.Tick),
+            new KeyValuePair<string, Action>("Regroup", Regroup.Tick),
+            new KeyValuePair<string, Action>("BotFreeze", BotFreeze.Tick),
+            new KeyValuePair<string, Action>("FallGuard", FallGuard.Tick),
+            new KeyValuePair<string, Action>("HideoutSound", HideoutSound.Tick),
+            new KeyValuePair<string, Action>("Photo", Photo.Tick),
+            new KeyValuePair<string, Action>("HideoutGunsmith", HideoutGunsmith.Tick),
+        };
+
+        private static void TimedTicks()
+        {
+            float frame = Time.unscaledDeltaTime * 1000f;
+            if (frame > 40f)
+            {
+                Log.LogInfo("Perf: frame of " + frame.ToString("F0") + " ms at " + Time.unscaledTime.ToString("F0") + " s, frame " + Time.frameCount);
+            }
+            foreach (var tick in PerfTicks)
+            {
+                PerfWatch.Restart();
+                tick.Value();
+                double ms = PerfWatch.Elapsed.TotalMilliseconds;
+                if (ms > 1.5)
+                {
+                    Log.LogInfo("Perf: " + tick.Key + " took " + ms.ToString("F1") + " ms");
+                }
+            }
+        }
+
         private void Update()
         {
             if (Net.Headless)
@@ -330,25 +375,32 @@ namespace ZeroMenuTime
                 InteractionProbe.Run();
             }
             ApplyUndying();
-            TestHarness.Tick();
-            RewardTable.Tick();
-            WorldClock.Tick();
-            HideoutBoosts.Tick();
-            MainMenu.Tick();
-            HideoutPanel.Tick();
-            IndoorLight.Tick();
-            MapMarkers.Tick();
-            HideoutPower.Tick();
-            Presence.Tick();
-            Rest.Tick();
-            Prompt.Tick();
-            Afterlife.Tick();
-            Regroup.Tick();
-            BotFreeze.Tick();
-            FallGuard.Tick();
-            HideoutSound.Tick();
-            Photo.Tick();
-            HideoutGunsmith.Tick();
+            if (Perf)
+            {
+                TimedTicks();
+            }
+            else
+            {
+                TestHarness.Tick();
+                RewardTable.Tick();
+                WorldClock.Tick();
+                HideoutBoosts.Tick();
+                MainMenu.Tick();
+                HideoutPanel.Tick();
+                IndoorLight.Tick();
+                MapMarkers.Tick();
+                HideoutPower.Tick();
+                Presence.Tick();
+                Rest.Tick();
+                Prompt.Tick();
+                Afterlife.Tick();
+                Regroup.Tick();
+                BotFreeze.Tick();
+                FallGuard.Tick();
+                HideoutSound.Tick();
+                Photo.Tick();
+                HideoutGunsmith.Tick();
+            }
             if (!CaptureKey.Value.IsDown())
             {
                 return;
