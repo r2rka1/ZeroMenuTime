@@ -289,11 +289,55 @@ namespace ZeroMenuTime
         /// A raid no longer runs out, so the countdown in the corner means nothing; it would show the
         /// weeks left with the days cut off. Switched off wherever it has appeared.
         /// </summary>
+        // The raid's timer panels, remembered: searching the whole scene for them every minute
+        // stopped the game for a moment each time.
+        private static readonly System.Collections.Generic.List<EFT.UI.BattleTimer.MainTimerPanel> Timers = new System.Collections.Generic.List<EFT.UI.BattleTimer.MainTimerPanel>();
+        private static object _timersFor;
+
+        /// <summary>A timer panel the game has just shown (see <see cref="RaidTimerShownPatch"/>).</summary>
+        public static void TimerShown(EFT.UI.BattleTimer.MainTimerPanel panel)
+        {
+            if (panel == null || !_running || Net.Headless)
+            {
+                return;
+            }
+            if (!Timers.Contains(panel))
+            {
+                Timers.Add(panel);
+            }
+            panel.gameObject.SetActive(false);
+        }
+
+        /// <summary>For testing: the timer panels known and how many of them are showing.</summary>
+        public static string TimersKnown()
+        {
+            int showing = 0;
+            foreach (var panel in Timers)
+            {
+                showing += panel != null && panel.gameObject.activeSelf ? 1 : 0;
+            }
+            return Timers.Count + " raid timers known, " + showing + " showing";
+        }
+
         public static void HideTimer()
         {
             try
             {
-                foreach (var panel in UnityEngine.Object.FindObjectsOfType<EFT.UI.BattleTimer.MainTimerPanel>())
+                Timers.RemoveAll(panel => panel == null);
+                var game = Game();
+                if (Timers.Count == 0 || !ReferenceEquals(_timersFor, game))
+                {
+                    // Once a raid, and again only while none is known.
+                    _timersFor = game;
+                    foreach (var panel in UnityEngine.Object.FindObjectsOfType<EFT.UI.BattleTimer.MainTimerPanel>())
+                    {
+                        if (!Timers.Contains(panel))
+                        {
+                            Timers.Add(panel);
+                        }
+                    }
+                }
+                foreach (var panel in Timers)
                 {
                     if (panel.gameObject.activeSelf)
                     {
@@ -315,6 +359,22 @@ namespace ZeroMenuTime
                 Send("raid ending");
             }
             _running = false;
+        }
+    }
+
+    /// <summary>The game shows its raid timer: with the world clock running it is put away at once.</summary>
+    public class RaidTimerShownPatch : SPT.Reflection.Patching.ModulePatch
+    {
+        protected override System.Reflection.MethodBase GetTargetMethod()
+        {
+            return HarmonyLib.AccessTools.Method(typeof(EFT.UI.BattleTimer.MainTimerPanel), nameof(EFT.UI.BattleTimer.MainTimerPanel.Show),
+                new[] { typeof(DateTime), typeof(System.Text.StringBuilder), typeof(EFT.UI.BattleTimer.EMainTimerState) });
+        }
+
+        [SPT.Reflection.Patching.PatchPostfix]
+        public static void Postfix(EFT.UI.BattleTimer.MainTimerPanel __instance)
+        {
+            WorldClock.TimerShown(__instance);
         }
     }
 
